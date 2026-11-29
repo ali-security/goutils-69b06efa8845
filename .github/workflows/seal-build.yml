@@ -1,0 +1,70 @@
+name: seal-build
+
+# Build-and-pack only: the test suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: seal-modzip-golang.org-x-mod-v0.22.0
+
+      - name: Compile check
+        run: go build -v .
+        env:
+          GO111MODULE: 'off'
+
+      - name: Pack module zip
+        run: |
+          set -euo pipefail
+          # Module tree copy without VCS data and without this workflow file,
+          # which is not part of the published module.
+          mkdir -p "$RUNNER_TEMP/module" "$RUNNER_TEMP/modzip" dist
+          rsync -a --exclude '.git' --exclude '.github' ./ "$RUNNER_TEMP/module/"
+          cd "$RUNNER_TEMP/modzip"
+          cat > main.go <<'EOF'
+          package main
+
+          import (
+          	"log"
+          	"os"
+
+          	"golang.org/x/mod/module"
+          	"golang.org/x/mod/zip"
+          )
+
+          func main() {
+          	m := module.Version{Path: os.Args[1], Version: os.Args[2]}
+          	f, err := os.Create(os.Args[4])
+          	if err != nil {
+          		log.Fatal(err)
+          	}
+          	defer f.Close()
+          	if err := zip.CreateFromDir(f, m, os.Args[3]); err != nil {
+          		log.Fatal(err)
+          	}
+          	log.Printf("created module zip: %s", os.Args[4])
+          }
+          EOF
+          go mod init modzip
+          go get golang.org/x/mod@v0.22.0
+          go run . github.com/Masterminds/goutils v1.1.0 "$RUNNER_TEMP/module" "$GITHUB_WORKSPACE/dist/v1.1.0.zip"
+          unzip -l "$GITHUB_WORKSPACE/dist/v1.1.0.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-module-zip
+          path: dist/v1.1.0.zip
+          if-no-files-found: error

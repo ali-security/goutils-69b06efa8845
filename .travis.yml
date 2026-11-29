@@ -1,13 +1,23 @@
 language: go
 
 go:
-  - 1.6
-  - 1.7
-  - 1.8
-  - tip
+  - 1.6.4
+  - 1.7.6
+  - 1.8.7
+  - "1.11"
+
+# The fork is cloned outside GOPATH and Travis' default `go get -v -t ./...`
+# install step fails there on pre-modules Go; the package imports only the
+# standard library, so place the checkout at its import path instead.
+install:
+  - mkdir -p $GOPATH/src/github.com/Masterminds
+  - ln -s $TRAVIS_BUILD_DIR $GOPATH/src/github.com/Masterminds/goutils
 
 script:
-  - go test -v
+  - cd $GOPATH/src/github.com/Masterminds/goutils
+  - bash -o pipefail -c 'go test -v 2>&1 | tee "$HOME/gotest.log"'
+  # `go test -v` on these Go releases prints no totals; summarize the run.
+  - 'echo "Test summary: $(grep -c -- "--- PASS" "$HOME/gotest.log") passed, $(grep -c -- "--- FAIL" "$HOME/gotest.log") failed, $(grep -c -- "--- SKIP" "$HOME/gotest.log") skipped"'
 
 notifications:
   webhooks:
